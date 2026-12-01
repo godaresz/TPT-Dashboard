@@ -752,7 +752,8 @@ let query = '';
 const norm = s => String(s || '').toLowerCase().replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/, '').replace(/[\s\-–.]/g, '');
 const matches = (d, q) => !q || norm(d.name).includes(q) || norm(d.plate).includes(q) || norm(d.name.replace(/^(นาย|นางสาว|นาง)/,'')).includes(q);
 let group = 'ALL';
-const tag = d => d.plate || d.group;
+// ป้ายข้างชื่อ: ทะเบียน · แผนก (โปรเจกต์นี้กลุ่ม = แผนก) — ใช้ในแถบต้องติดตาม การ์ดนัด รายชื่อ ค้นหา
+const tag = d => [d.plate, d.group].filter(Boolean).join(' · ');
 const NB = d => window.BPNotes ? BPNotes.badge(d) : '';   // ป้ายหมายเหตุล่าสุด (เช่น 💊 ทานยาอยู่)
 const periodTxt = r => r && r.period ? ` (${r.period})` : '';
 // วันที่ที่มีข้อมูลของคนกลุ่มที่เลือก — "วันล่าสุด" ต้องเป็นของกลุ่มนั้น (Forklift กับ TPT วัดคนละวันได้)
@@ -786,7 +787,7 @@ function showSugg(open) {
     .sort((a, b) => a.shift.localeCompare(b.shift) || a.name.localeCompare(b.name, 'th'));
   suggAct = q && suggItems.length ? 0 : -1;
   box.innerHTML = suggItems.length
-    ? suggItems.map((d, i) => `<li role="option" data-i="${i}" class="${i === suggAct ? 'act' : ''}"><span>${hl(d.name, q)}</span><span class="m">${d.plate ? hl(d.plate, q) : esc(d.group)} · กะ ${esc(d.shift)} ${chip(d.avgSt)}</span></li>`).join('')
+    ? suggItems.map((d, i) => `<li role="option" data-i="${i}" class="${i === suggAct ? 'act' : ''}"><span>${hl(d.name, q)}</span><span class="m">${d.plate ? hl(d.plate, q) + ' · ' : ''}${esc(d.group)} · กะ ${esc(d.shift)} ${chip(d.avgSt)}</span></li>`).join('')
     : `<li class="no">ไม่พบ “${esc(query)}”</li>`;
   box.classList.remove('hidden'); $('searchBox').setAttribute('aria-expanded', 'true');
   box.querySelectorAll('li[data-i]').forEach(li => li.onmousedown = e => { e.preventDefault(); pick(+li.dataset.i); });
@@ -994,7 +995,7 @@ function renderHeatmap(ds) {
     if (prev !== gk) html += `<tr class="sep"><td colspan="${dates.length+1}"></td></tr>` + (DATA.groups.length > 1 && (!prev || prev.split('|')[0] !== d.group) ? `<tr><td class="nm"><b>${esc(d.group)}</b></td></tr>` : '');
     prev = gk;
     const by = Object.fromEntries(d.readings.map(r => [r.date, r]));
-    html += `<tr><td class="nm"><button class="namebtn" type="button" data-id="${d.id}">${esc(d.name)}</button> <span class="m">${esc(d.plate || '')}${d.plate ? ' · ' : ''}${esc(d.shift)}</span></td>` +
+    html += `<tr><td class="nm"><button class="namebtn" type="button" data-id="${d.id}">${esc(d.name)}</button> <span class="m">${esc(tag(d))} · ${esc(d.shift)}</span></td>` +
       dates.map((dt, ci) => { const r = by[dt]; if (!r) return `<td class="c none" style="--c:${ci}" data-tip="${esc(d.name)} · ${dLong(dt)} · ไม่มีข้อมูล"></td>`;
         return `<td class="c lv-${r.st}" style="--c:${ci}" data-tip="${esc(d.name)} · ${dLong(dt)} · ${r.periods ? r.periods.map(x => `${x.period || ''} ${x.sys ?? '–'}/${x.dia ?? '–'} ${LV[x.st].label}`).join(' | ') : `${r.sys ?? '–'}/${r.dia ?? '–'} mmHg · ชีพจร ${r.pulse ?? '–'} · ${STATUS[r.st].label}`}"><b>${r.sys ?? '–'}</b><span>${r.dia ?? '–'}</span></td>`; }).join('') + '</tr>';
   });
@@ -1712,6 +1713,13 @@ function applyData(data, first) {
   updateHeaderText();
   if (first) {
     const m = location.hash.match(/^#p(\d+)$/);
+    // ลิงก์ตรงถึงคนที่ไม่มีผลวัดในเดือนล่าสุด (เช่น ต้นเดือน) → เปิดเดือนล่าสุดที่คนนั้นมีข้อมูลแทนการเด้งกลับหน้าภาพรวม
+    const f = m && FULL.drivers.find(d => d.id === +m[1]);
+    if (f && !DATA.drivers.some(d => d.id === f.id)) {
+      const ms = [...new Set(f.all.map(r => r.date.slice(0, 7)))].sort();
+      month = ms.length ? ms[ms.length - 1] : 'ALL'; DATA = enrich(sliceMonth(RAW, month));
+      renderMonthSel(); buildFilters(); updateHeaderText(); if (EX.inited) exRefresh();
+    }
     if (m && DATA.drivers.some(d => d.id === +m[1])) { selectPerson(+m[1]); return; }
   }
   fillSelect(); render();
